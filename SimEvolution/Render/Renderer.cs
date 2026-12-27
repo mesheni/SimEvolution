@@ -72,12 +72,17 @@ public sealed class Renderer
         Raylib.DrawText(paused ? "PAUSED" : $"Speed: x{speed}", x, y, 18, Color.Yellow); y += line * 2;
         Raylib.DrawText($"Population: {stats.Population}", x, y, 18, Color.White); y += line;
         Raylib.DrawText($"Births: {sim.Births}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Deaths: {sim.Deaths}", x, y, 18, Color.White); y += line * 2;
+        Raylib.DrawText($"Deaths: {sim.Deaths} (par {sim.ParasitismDeaths})", x, y, 18, Color.White); y += line * 2;
         Raylib.DrawText($"Avg energy: {stats.AvgEnergy:F1}", x, y, 18, Color.White); y += line;
         Raylib.DrawText($"Avg brain size: {stats.AvgComplexity:F1}", x, y, 18, Color.White); y += line;
+        Raylib.DrawText($"Hidden/Links: {stats.AvgHiddenNodes:F1}/{stats.AvgConnections:F1}", x, y, 16, Color.Gray); y += line - 2;
         Raylib.DrawText($"Avg age: {stats.AvgAge:F0}", x, y, 18, Color.White); y += line;
+        Raylib.DrawText($"Avg gen: {stats.AvgGeneration:F1} (max {stats.MaxGeneration})", x, y, 16, Color.Gray); y += line - 2;
         Raylib.DrawText($"Avg |signal|: {stats.AvgAbsSignal:F2}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Max generation: {stats.MaxGeneration}", x, y, 18, Color.White); y += line * 2;
+        Raylib.DrawText($"Signal std: {stats.SignalStdDev:F2}", x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText($"Neighbor dist: {stats.AvgNearestDistance:F1}", x, y, 16, Color.Gray); y += line;
+        Raylib.DrawText($"Parasitism: {sim.ParasitismAttacks} hits", x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText($"Starve deaths: {sim.StarvationDeaths}", x, y, 16, Color.Gray); y += line * 2;
         Raylib.DrawText("Space: pause  Up/Down: speed", x, y, 14, Color.Gray); y += line - 4;
         Raylib.DrawText("R: new world  S: save  L: load", x, y, 14, Color.Gray);
     }

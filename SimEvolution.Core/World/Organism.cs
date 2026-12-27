@@ -24,4 +24,5 @@ public sealed class Organism
     public int Age { get; set; }
     public double Signal { get; set; }
     public double NextSignal { get; set; }
+    public bool DiedFromParasitism { get; set; }
 }

@@ -17,7 +17,19 @@ public sealed class CliOptions
     public int? Organisms { get; init; }
     public int? MaxOrganisms { get; init; }
     public int? Food { get; init; }
+    public float? StartEnergy { get; init; }
+    public float? MaxEnergy { get; init; }
+    public float? EnergyPerFood { get; init; }
+    public float? ReproduceThreshold { get; init; }
+    public float? BaseCost { get; init; }
+    public float? MoveCost { get; init; }
     public float? BrainCost { get; init; }
+    public float? SignalCost { get; init; }
+    public bool SignalsEnabled { get; init; } = true;
+    public bool ParasitismEnabled { get; init; } = true;
+    public float? ParasiteRange { get; init; }
+    public float? ParasiteDrain { get; init; }
+    public float? ParasiteEfficiency { get; init; }
     public string? CsvPath { get; init; }
     public string? SaveGenomePath { get; init; }
     public ColorMode Color { get; init; } = ColorMode.Auto;
@@ -31,7 +43,19 @@ public sealed class CliOptions
         int? organisms = null;
         int? maxOrganisms = null;
         int? food = null;
+        float? startEnergy = null;
+        float? maxEnergy = null;
+        float? energyPerFood = null;
+        float? reproduceThreshold = null;
+        float? baseCost = null;
+        float? moveCost = null;
         float? brainCost = null;
+        float? signalCost = null;
+        bool signalsEnabled = true;
+        bool parasitismEnabled = true;
+        float? parasiteRange = null;
+        float? parasiteDrain = null;
+        float? parasiteEfficiency = null;
         string? csvPath = null;
         string? saveGenomePath = null;
         var color = ColorMode.Auto;
@@ -64,8 +88,44 @@ public sealed class CliOptions
                 case "--food":
                     food = ParseInt(arg, NextValue(args, ref i));
                     break;
+                case "--start-energy":
+                    startEnergy = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--max-energy":
+                    maxEnergy = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--energy-per-food":
+                    energyPerFood = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--reproduce-threshold":
+                    reproduceThreshold = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--base-cost":
+                    baseCost = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--move-cost":
+                    moveCost = ParseFloat(arg, NextValue(args, ref i));
+                    break;
                 case "--brain-cost":
                     brainCost = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--signal-cost":
+                    signalCost = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--signals":
+                    signalsEnabled = ParseOnOff(arg, NextValue(args, ref i));
+                    break;
+                case "--parasitism":
+                    parasitismEnabled = ParseOnOff(arg, NextValue(args, ref i));
+                    break;
+                case "--parasite-range":
+                    parasiteRange = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--parasite-drain":
+                    parasiteDrain = ParseFloat(arg, NextValue(args, ref i));
+                    break;
+                case "--parasite-efficiency":
+                    parasiteEfficiency = ParseFloat(arg, NextValue(args, ref i));
                     break;
                 case "--csv":
                     csvPath = NextValue(args, ref i);
@@ -91,8 +151,28 @@ public sealed class CliOptions
             throw new ArgumentException("--max-organisms must be greater than zero.");
         if (food is < 0)
             throw new ArgumentException("--food must be zero or greater.");
+        if (startEnergy is < 0)
+            throw new ArgumentException("--start-energy must be zero or greater.");
+        if (maxEnergy is <= 0)
+            throw new ArgumentException("--max-energy must be greater than zero.");
+        if (energyPerFood is < 0)
+            throw new ArgumentException("--energy-per-food must be zero or greater.");
+        if (reproduceThreshold is < 0)
+            throw new ArgumentException("--reproduce-threshold must be zero or greater.");
+        if (baseCost is < 0)
+            throw new ArgumentException("--base-cost must be zero or greater.");
+        if (moveCost is < 0)
+            throw new ArgumentException("--move-cost must be zero or greater.");
         if (brainCost is < 0)
             throw new ArgumentException("--brain-cost must be zero or greater.");
+        if (signalCost is < 0)
+            throw new ArgumentException("--signal-cost must be zero or greater.");
+        if (parasiteRange is <= 0)
+            throw new ArgumentException("--parasite-range must be greater than zero.");
+        if (parasiteDrain is < 0)
+            throw new ArgumentException("--parasite-drain must be zero or greater.");
+        if (parasiteEfficiency is < 0 or > 1)
+            throw new ArgumentException("--parasite-efficiency must be between 0 and 1.");
 
         return new CliOptions
         {
@@ -102,7 +182,19 @@ public sealed class CliOptions
             Organisms = organisms,
             MaxOrganisms = maxOrganisms,
             Food = food,
+            StartEnergy = startEnergy,
+            MaxEnergy = maxEnergy,
+            EnergyPerFood = energyPerFood,
+            ReproduceThreshold = reproduceThreshold,
+            BaseCost = baseCost,
+            MoveCost = moveCost,
             BrainCost = brainCost,
+            SignalCost = signalCost,
+            SignalsEnabled = signalsEnabled,
+            ParasitismEnabled = parasitismEnabled,
+            ParasiteRange = parasiteRange,
+            ParasiteDrain = parasiteDrain,
+            ParasiteEfficiency = parasiteEfficiency,
             CsvPath = csvPath,
             SaveGenomePath = saveGenomePath,
             Color = color,
@@ -118,7 +210,19 @@ public sealed class CliOptions
             InitialOrganisms = Organisms ?? defaults.InitialOrganisms,
             MaxOrganisms = MaxOrganisms ?? defaults.MaxOrganisms,
             FoodCount = Food ?? defaults.FoodCount,
+            StartEnergy = StartEnergy ?? defaults.StartEnergy,
+            MaxEnergy = MaxEnergy ?? defaults.MaxEnergy,
+            EnergyPerFood = EnergyPerFood ?? defaults.EnergyPerFood,
+            ReproduceThreshold = ReproduceThreshold ?? defaults.ReproduceThreshold,
+            BaseCost = BaseCost ?? defaults.BaseCost,
+            MoveCostPerUnit = MoveCost ?? defaults.MoveCostPerUnit,
             BrainCostPerUnit = BrainCost ?? defaults.BrainCostPerUnit,
+            SignalCostPerUnit = SignalCost ?? defaults.SignalCostPerUnit,
+            SignalsEnabled = SignalsEnabled,
+            ParasitismEnabled = ParasitismEnabled,
+            ParasiteRange = ParasiteRange ?? defaults.ParasiteRange,
+            ParasiteDrainPerTick = ParasiteDrain ?? defaults.ParasiteDrainPerTick,
+            ParasiteEfficiency = ParasiteEfficiency ?? defaults.ParasiteEfficiency,
         };
     }
 
@@ -149,5 +253,12 @@ public sealed class CliOptions
         "always" => ColorMode.Always,
         "never" => ColorMode.Never,
         _ => throw new ArgumentException($"Invalid --color value: '{value}'. Use auto, always or never."),
+    };
+
+    private static bool ParseOnOff(string name, string value) => value.ToLowerInvariant() switch
+    {
+        "on" or "true" or "1" => true,
+        "off" or "false" or "0" => false,
+        _ => throw new ArgumentException($"Invalid value for {name}: '{value}'. Use on or off."),
     };
 }

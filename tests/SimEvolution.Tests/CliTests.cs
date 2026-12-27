@@ -17,6 +17,10 @@ public class CliTests
         Assert.Equal(ColorMode.Auto, options.Color);
         Assert.False(options.ShowHelp);
         Assert.Null(options.Organisms);
+        Assert.True(options.SignalsEnabled);
+        Assert.True(options.ParasitismEnabled);
+        Assert.Null(options.StartEnergy);
+        Assert.Null(options.ParasiteDrain);
     }
 
     [Fact]
@@ -30,7 +34,19 @@ public class CliTests
             "--organisms", "12",
             "--max-organisms", "30",
             "--food", "40",
+            "--start-energy", "90",
+            "--max-energy", "180",
+            "--energy-per-food", "50",
+            "--reproduce-threshold", "140",
+            "--base-cost", "0.06",
+            "--move-cost", "0.04",
             "--brain-cost", "0.02",
+            "--signal-cost", "0.01",
+            "--signals", "off",
+            "--parasitism", "off",
+            "--parasite-range", "20",
+            "--parasite-drain", "0.5",
+            "--parasite-efficiency", "0.5",
             "--csv", "out.csv",
             "--save-genome", "best.json",
             "--color", "never",
@@ -42,7 +58,19 @@ public class CliTests
         Assert.Equal(12, options.Organisms);
         Assert.Equal(30, options.MaxOrganisms);
         Assert.Equal(40, options.Food);
+        Assert.Equal(90f, options.StartEnergy);
+        Assert.Equal(180f, options.MaxEnergy);
+        Assert.Equal(50f, options.EnergyPerFood);
+        Assert.Equal(140f, options.ReproduceThreshold);
+        Assert.Equal(0.06f, options.BaseCost);
+        Assert.Equal(0.04f, options.MoveCost);
         Assert.Equal(0.02f, options.BrainCost);
+        Assert.Equal(0.01f, options.SignalCost);
+        Assert.False(options.SignalsEnabled);
+        Assert.False(options.ParasitismEnabled);
+        Assert.Equal(20f, options.ParasiteRange);
+        Assert.Equal(0.5f, options.ParasiteDrain);
+        Assert.Equal(0.5f, options.ParasiteEfficiency);
         Assert.Equal("out.csv", options.CsvPath);
         Assert.Equal("best.json", options.SaveGenomePath);
         Assert.Equal(ColorMode.Never, options.Color);
@@ -79,6 +107,12 @@ public class CliTests
     }
 
     [Fact]
+    public void Parse_InvalidParasiteEfficiency_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--parasite-efficiency", "1.5" }));
+    }
+
+    [Fact]
     public void Run_ProducesFormattedTableAndSummary()
     {
         var options = CliOptions.Parse(new[]
@@ -98,8 +132,30 @@ public class CliTests
         Assert.Contains("tick", text);
         Assert.Contains("Final summary", text);
         Assert.Contains("Ticks run: 30", text);
+        Assert.Contains("signals on", text);
+        Assert.Contains("Avg hidden nodes:", text);
+        Assert.Contains("Parasitism attacks:", text);
         Assert.DoesNotContain("\u001b[", text);
         Assert.Equal("", error.ToString());
+    }
+
+    [Fact]
+    public void Run_ReflectsDisabledFeaturesInBanner()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed", "1", "--ticks", "0", "--report", "0",
+            "--signals", "off", "--parasitism", "off", "--color", "never",
+        });
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+        Assert.Equal(0, code);
+        string text = output.ToString();
+        Assert.Contains("signals off", text);
+        Assert.Contains("parasitism off", text);
     }
 
     [Fact]
@@ -159,6 +215,8 @@ public class CliTests
             string[] lines = File.ReadAllLines(csvPath);
             Assert.True(lines.Length >= 4);
             Assert.StartsWith("tick,population,births,deaths,", lines[0]);
+            Assert.Contains("parasitismAttacks", lines[0]);
+            Assert.Contains("avgHiddenNodes", lines[0]);
 
             var genome = GenomeIO.Load(genomePath);
             Assert.NotEmpty(genome.Nodes);

@@ -5,7 +5,16 @@ using SimEvolution.World;
 
 namespace SimEvolution.Cli;
 
-public sealed record CliReportRow(long Tick, Stats Stats, int Births, int Deaths);
+public sealed record CliReportRow(
+    long Tick,
+    Stats Stats,
+    int Births,
+    int Deaths,
+    int StarvationDeaths,
+    int ParasitismDeaths,
+    int ParasitismAttacks,
+    long FoodEaten,
+    double ParasitizedEnergy);
 
 public static class HeadlessRunner
 {
@@ -40,7 +49,10 @@ public static class HeadlessRunner
             void Emit(Stats stats)
             {
                 lastEmittedTick = sim.Tick;
-                var row = new CliReportRow(sim.Tick, stats, sim.Births, sim.Deaths);
+                var row = new CliReportRow(
+                    sim.Tick, stats, sim.Births, sim.Deaths,
+                    sim.StarvationDeaths, sim.ParasitismDeaths, sim.ParasitismAttacks,
+                    sim.FoodEaten, sim.ParasitizedEnergy);
                 table?.WriteRow(row);
                 csv?.WriteRow(row);
             }
@@ -111,10 +123,19 @@ public static class HeadlessRunner
     private static void PrintBanner(TextWriter output, StyledWriter style, CliOptions options, SimConfig config)
     {
         string report = options.ReportEvery == 0 ? "off" : $"every {options.ReportEvery}";
+        string signalInfo = config.SignalsEnabled
+            ? (config.SignalCostPerUnit > 0f
+                ? $"on (cost {config.SignalCostPerUnit.ToString("0.####", CultureInfo.InvariantCulture)})"
+                : "on")
+            : "off";
+        string parasiteInfo = config.ParasitismEnabled
+            ? $"on (drain {config.ParasiteDrainPerTick.ToString("0.###", CultureInfo.InvariantCulture)}, range {config.ParasiteRange.ToString("0.###", CultureInfo.InvariantCulture)})"
+            : "off";
         var lines = new List<string>
         {
             $"seed {options.Seed}  ·  ticks {options.Ticks}  ·  report {report}",
             $"organisms {config.InitialOrganisms}  ·  max pop {config.MaxOrganisms}  ·  food {config.FoodCount}  ·  brain cost {config.BrainCostPerUnit.ToString("0.####", CultureInfo.InvariantCulture)}",
+            $"signals {signalInfo}  ·  parasitism {parasiteInfo}",
         };
 
         output.WriteLine();
@@ -140,7 +161,12 @@ public static class HeadlessRunner
             $"Throughput: {throughput} ticks/s",
             $"Avg energy: {stats.AvgEnergy.ToString("F1", CultureInfo.InvariantCulture)}",
             $"Avg age: {stats.AvgAge.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Avg hidden nodes: {stats.AvgHiddenNodes.ToString("F1", CultureInfo.InvariantCulture)}",
             $"Max generation: {stats.MaxGeneration}",
+            $"Food eaten: {sim.FoodEaten}",
+            $"Parasitism attacks: {sim.ParasitismAttacks}",
+            $"Parasitism deaths: {sim.ParasitismDeaths}",
+            $"Starvation deaths: {sim.StarvationDeaths}",
         };
         var right = new[]
         {
@@ -149,7 +175,12 @@ public static class HeadlessRunner
             "",
             "",
             $"Avg brain size: {stats.AvgComplexity.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Avg generation: {stats.AvgGeneration.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Avg connections: {stats.AvgConnections.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Signal std dev: {stats.SignalStdDev.ToString("F2", CultureInfo.InvariantCulture)}",
             $"Avg |signal|: {stats.AvgAbsSignal.ToString("F2", CultureInfo.InvariantCulture)}",
+            $"Avg nearest dist: {stats.AvgNearestDistance.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Parasitized energy: {sim.ParasitizedEnergy.ToString("F1", CultureInfo.InvariantCulture)}",
             sim.Organisms.Count == 0 ? "Extinct: yes" : "Extinct: no",
         };
 
@@ -247,13 +278,13 @@ public static class HeadlessRunner
                 Directory.CreateDirectory(directory);
 
             _writer = new StreamWriter(path) { AutoFlush = true };
-            _writer.WriteLine("tick,population,births,deaths,avgEnergy,avgComplexity,avgAge,avgSignal,maxGeneration");
+            _writer.WriteLine("tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttacks,parasitizedEnergy,foodEaten,avgEnergy,avgComplexity,avgHiddenNodes,avgConnections,avgAge,avgGeneration,maxGeneration,avgSignal,signalStdDev,avgNearestDistance");
         }
 
         public void WriteRow(CliReportRow row)
         {
             _writer.WriteLine(FormattableString.Invariant(
-                $"{row.Tick},{row.Stats.Population},{row.Births},{row.Deaths},{row.Stats.AvgEnergy:F3},{row.Stats.AvgComplexity:F3},{row.Stats.AvgAge:F2},{row.Stats.AvgAbsSignal:F4},{row.Stats.MaxGeneration}"));
+                $"{row.Tick},{row.Stats.Population},{row.Births},{row.Deaths},{row.StarvationDeaths},{row.ParasitismDeaths},{row.ParasitismAttacks},{row.ParasitizedEnergy:F3},{row.FoodEaten},{row.Stats.AvgEnergy:F3},{row.Stats.AvgComplexity:F3},{row.Stats.AvgHiddenNodes:F3},{row.Stats.AvgConnections:F3},{row.Stats.AvgAge:F2},{row.Stats.AvgGeneration:F2},{row.Stats.MaxGeneration},{row.Stats.AvgAbsSignal:F4},{row.Stats.SignalStdDev:F4},{row.Stats.AvgNearestDistance:F2}"));
         }
 
         public void Dispose() => _writer.Dispose();

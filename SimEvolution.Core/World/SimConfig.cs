@@ -18,10 +18,18 @@ public sealed class SimConfig
     public float EnergyPerFood { get; init; } = 60f;
     public float ReproduceThreshold { get; init; } = 150f;
 
-    // Per-tick costs: base metabolism, brain size, and movement.
+    // Per-tick costs: base metabolism, brain size, movement, and signaling.
     public float BaseCost { get; init; } = 0.05f;
     public float BrainCostPerUnit { get; init; } = 0.004f;
     public float MoveCostPerUnit { get; init; } = 0.03f;
+    public float SignalCostPerUnit { get; init; } = 0f;
+
+    public bool SignalsEnabled { get; init; } = true;
+
+    public bool ParasitismEnabled { get; init; } = true;
+    public float ParasiteRange { get; init; } = 16f;
+    public float ParasiteDrainPerTick { get; init; } = 0.3f;
+    public float ParasiteEfficiency { get; init; } = 0.75f;
 
     public float Radius { get; init; } = 6f;
     public float FoodRadius { get; init; } = 4f;

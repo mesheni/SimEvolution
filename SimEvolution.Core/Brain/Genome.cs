@@ -24,9 +24,10 @@ public sealed class ConnectionGene
 public sealed class Genome
 {
     public const int InputCount = 12;
-    public const int OutputCount = 5;
+    public const int OutputCount = 6;
     public const int SignalInputIndex = 6;
     public const int SignalOutputIndex = 4;
+    public const int ParasitizeOutputIndex = 5;
 
     private static int _nextHiddenId = 1000;
 
@@ -73,7 +74,9 @@ public sealed class Genome
     public bool HasConnection(int from, int to) =>
         Connections.Any(c => c.From == from && c.To == to);
 
+    public int HiddenNodeCount => Nodes.Count(n => n.Type == NodeType.Hidden);
+    public int EnabledConnectionCount => Connections.Count(c => c.Enabled);
+
     // Brain cost driver: hidden nodes plus active connections.
-    public int Complexity =>
-        Nodes.Count(n => n.Type == NodeType.Hidden) + Connections.Count(c => c.Enabled);
+    public int Complexity => HiddenNodeCount + EnabledConnectionCount;
 }

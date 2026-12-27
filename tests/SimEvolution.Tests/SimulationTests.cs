@@ -44,4 +44,19 @@ public class SimulationTests
 
         Assert.Equal(0, stats.Population);
     }
+
+    [Fact]
+    public void GetStats_ReportsBrainBreakdownAndDistance()
+    {
+        var sim = new Simulation(new SimConfig { InitialOrganisms = 30, FoodCount = 50 }, 3);
+        for (int i = 0; i < 20; i++)
+            sim.Step();
+
+        var stats = sim.GetStats();
+
+        Assert.Equal(stats.AvgComplexity, stats.AvgHiddenNodes + stats.AvgConnections, 3);
+        Assert.True(stats.AvgGeneration >= 0f);
+        Assert.True(stats.AvgNearestDistance > 0f);
+        Assert.True(stats.SignalStdDev >= 0f);
+    }
 }

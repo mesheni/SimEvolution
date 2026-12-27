@@ -5,7 +5,7 @@ namespace SimEvolution.Brain;
 
 public static class GenomeIO
 {
-    public const int FormatVersion = 1;
+    public const int FormatVersion = 2;
 
     private static readonly JsonSerializerOptions Options = new()
     {

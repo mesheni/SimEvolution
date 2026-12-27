@@ -46,6 +46,60 @@ public class CommunicationTests
         Assert.False(sim.TryAddOrganism(Genome.CreateMinimal(new Random(2))));
     }
 
+    [Fact]
+    public void SignalsDisabled_NoEmissionOrReception()
+    {
+        var config = new SimConfig
+        {
+            InitialOrganisms = 0,
+            FoodCount = 0,
+            SenseRange = 2000f,
+            SignalsEnabled = false,
+        };
+        var sim = new Simulation(config, 1);
+        var emitter = CleanGenome();
+        emitter.Connections.Add(new ConnectionGene(
+            Genome.InputCount - 1, Genome.OutputId(Genome.SignalOutputIndex), 10));
+        var receiver = CleanGenome();
+        receiver.Connections.Add(new ConnectionGene(
+            Genome.SignalInputIndex, Genome.OutputId(0), 10));
+
+        Assert.True(sim.TryAddOrganism(emitter));
+        Assert.True(sim.TryAddOrganism(receiver));
+        var e = sim.Organisms[0];
+        var r = sim.Organisms[1];
+        float heading = r.Heading;
+
+        sim.Step();
+        sim.Step();
+
+        Assert.Equal(0.0, e.Signal);
+        Assert.Equal(0.0, r.Signal);
+        Assert.Equal(heading, r.Heading);
+    }
+
+    [Fact]
+    public void SignalCost_ReducesEnergy()
+    {
+        var config = new SimConfig
+        {
+            InitialOrganisms = 0,
+            FoodCount = 0,
+            SignalCostPerUnit = 5f,
+        };
+        var sim = new Simulation(config, 1);
+        var emitter = CleanGenome();
+        emitter.Connections.Add(new ConnectionGene(
+            Genome.InputCount - 1, Genome.OutputId(Genome.SignalOutputIndex), 10));
+        Assert.True(sim.TryAddOrganism(emitter));
+        var o = sim.Organisms[0];
+
+        sim.Step();
+
+        Assert.True(o.Signal > 0.9);
+        Assert.True(o.Energy < 96f);
+    }
+
     private static Genome CleanGenome()
     {
         var genome = new Genome();
