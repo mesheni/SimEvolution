@@ -1,0 +1,261 @@
+using System.Diagnostics;
+using System.Globalization;
+using SimEvolution.Brain;
+using SimEvolution.World;
+
+namespace SimEvolution.Cli;
+
+public sealed record CliReportRow(long Tick, Stats Stats, int Births, int Deaths);
+
+public static class HeadlessRunner
+{
+    public static int Run(CliOptions options, TextWriter output, TextWriter error, bool useColor)
+    {
+        var style = new StyledWriter(output, useColor);
+        var errorStyle = new StyledWriter(error, useColor);
+        var config = options.ToConfig();
+        var sim = new Simulation(config, options.Seed);
+
+        PrintBanner(output, style, options, config);
+        var table = options.ReportEvery > 0 ? new ReportTable(output, style) : null;
+
+        CsvRecorder? csv = null;
+        if (options.CsvPath is not null)
+        {
+            try
+            {
+                csv = new CsvRecorder(options.CsvPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                errorStyle.WriteLine(errorStyle.Red($"error: cannot open CSV file '{options.CsvPath}': {ex.Message}"));
+                return 1;
+            }
+        }
+
+        int exitCode = 0;
+        using (csv)
+        {
+            long lastEmittedTick = -1;
+            void Emit(Stats stats)
+            {
+                lastEmittedTick = sim.Tick;
+                var row = new CliReportRow(sim.Tick, stats, sim.Births, sim.Deaths);
+                table?.WriteRow(row);
+                csv?.WriteRow(row);
+            }
+
+            if (table != null || csv != null)
+                Emit(sim.GetStats());
+
+            var stopwatch = Stopwatch.StartNew();
+            long nextReport = options.ReportEvery > 0 ? options.ReportEvery : long.MaxValue;
+            bool extinct = false;
+
+            while (sim.Tick < options.Ticks && !extinct)
+            {
+                sim.Step();
+                if (sim.Organisms.Count == 0)
+                    extinct = true;
+
+                if (options.ReportEvery > 0 && (sim.Tick >= nextReport || extinct))
+                {
+                    Emit(sim.GetStats());
+                    nextReport += options.ReportEvery;
+                }
+            }
+
+            stopwatch.Stop();
+
+            if ((table != null || csv != null) && lastEmittedTick != sim.Tick)
+                Emit(sim.GetStats());
+
+            var stats = sim.GetStats();
+            string? savedPath = null;
+            if (options.SaveGenomePath is not null)
+            {
+                var best = sim.BestOrganism();
+                if (best == null)
+                {
+                    output.WriteLine();
+                    style.WriteLine(style.Yellow("Genome not saved: no living organisms."));
+                }
+                else
+                {
+                    try
+                    {
+                        GenomeIO.Save(best.Genome, options.SaveGenomePath);
+                        savedPath = options.SaveGenomePath;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        errorStyle.WriteLine(errorStyle.Red($"error: cannot save genome to '{options.SaveGenomePath}': {ex.Message}"));
+                        exitCode = 1;
+                    }
+                }
+            }
+
+            if (extinct)
+            {
+                output.WriteLine();
+                style.WriteLine(style.BoldRed($"Extinction: population reached zero at tick {sim.Tick}."));
+            }
+
+            output.WriteLine();
+            PrintSummary(output, style, sim, stats, stopwatch.Elapsed, options, savedPath);
+        }
+
+        return exitCode;
+    }
+
+    private static void PrintBanner(TextWriter output, StyledWriter style, CliOptions options, SimConfig config)
+    {
+        string report = options.ReportEvery == 0 ? "off" : $"every {options.ReportEvery}";
+        var lines = new List<string>
+        {
+            $"seed {options.Seed}  ·  ticks {options.Ticks}  ·  report {report}",
+            $"organisms {config.InitialOrganisms}  ·  max pop {config.MaxOrganisms}  ·  food {config.FoodCount}  ·  brain cost {config.BrainCostPerUnit.ToString("0.####", CultureInfo.InvariantCulture)}",
+        };
+
+        output.WriteLine();
+        CliOutput.WriteBox(output, style, "SimEvolution — headless evolution run", lines);
+        output.WriteLine();
+    }
+
+    private static void PrintSummary(TextWriter output, StyledWriter style, Simulation sim, Stats stats,
+        TimeSpan elapsed, CliOptions options, string? savedGenomePath)
+    {
+        string seconds = elapsed.TotalSeconds < 1
+            ? $"{elapsed.TotalMilliseconds.ToString("F1", CultureInfo.InvariantCulture)} ms"
+            : $"{elapsed.TotalSeconds.ToString("F2", CultureInfo.InvariantCulture)} s";
+        string throughput = elapsed.TotalSeconds > 0.001
+            ? (sim.Tick / elapsed.TotalSeconds).ToString("F0", CultureInfo.InvariantCulture)
+            : "n/a";
+
+        var left = new[]
+        {
+            $"Ticks run: {sim.Tick}",
+            $"Births: {sim.Births}",
+            $"Elapsed: {seconds}",
+            $"Throughput: {throughput} ticks/s",
+            $"Avg energy: {stats.AvgEnergy.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Avg age: {stats.AvgAge.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Max generation: {stats.MaxGeneration}",
+        };
+        var right = new[]
+        {
+            $"Population: {stats.Population}",
+            $"Deaths: {sim.Deaths}",
+            "",
+            "",
+            $"Avg brain size: {stats.AvgComplexity.ToString("F1", CultureInfo.InvariantCulture)}",
+            $"Avg |signal|: {stats.AvgAbsSignal.ToString("F2", CultureInfo.InvariantCulture)}",
+            sim.Organisms.Count == 0 ? "Extinct: yes" : "Extinct: no",
+        };
+
+        int leftWidth = left.Max(l => l.Length) + 4;
+        var lines = new List<string>(left.Length + 2);
+        for (int i = 0; i < left.Length; i++)
+            lines.Add((left[i].PadRight(leftWidth) + right[i]).TrimEnd());
+
+        if (savedGenomePath != null)
+            lines.Add($"Genome saved: {savedGenomePath}");
+        if (options.CsvPath != null)
+            lines.Add($"CSV written: {options.CsvPath}");
+
+        CliOutput.WriteBox(output, style, "Final summary", lines, minInnerWidth: 64);
+    }
+
+    private sealed class ReportTable
+    {
+        private static readonly (string Title, int Width)[] Columns =
+        {
+            ("tick", 7),
+            ("pop", 5),
+            ("births", 6),
+            ("deaths", 6),
+            ("energy", 7),
+            ("brain", 5),
+            ("age", 6),
+            ("signal", 6),
+            ("gen", 5),
+        };
+
+        private readonly StyledWriter _style;
+        private int? _lastPopulation;
+
+        public ReportTable(TextWriter output, StyledWriter style)
+        {
+            _style = style;
+            string header = string.Join("  ", Columns.Select(c => PadLeft(c.Title, c.Width)));
+            output.WriteLine(_style.BoldCyan(header));
+            string separator = string.Join("  ", Columns.Select(c => new string('─', c.Width)));
+            output.WriteLine(_style.Gray(separator));
+        }
+
+        public void WriteRow(CliReportRow row)
+        {
+            string[] cells =
+            {
+                row.Tick.ToString(CultureInfo.InvariantCulture),
+                row.Stats.Population.ToString(CultureInfo.InvariantCulture),
+                row.Births.ToString(CultureInfo.InvariantCulture),
+                row.Deaths.ToString(CultureInfo.InvariantCulture),
+                row.Stats.AvgEnergy.ToString("F1", CultureInfo.InvariantCulture),
+                row.Stats.AvgComplexity.ToString("F1", CultureInfo.InvariantCulture),
+                row.Stats.AvgAge.ToString("F0", CultureInfo.InvariantCulture),
+                row.Stats.AvgAbsSignal.ToString("F2", CultureInfo.InvariantCulture),
+                row.Stats.MaxGeneration.ToString(CultureInfo.InvariantCulture),
+            };
+
+            var padded = new string[Columns.Length];
+            for (int i = 0; i < Columns.Length; i++)
+                padded[i] = PadLeft(cells[i], Columns[i].Width);
+
+            int population = row.Stats.Population;
+            if (_lastPopulation is int previous)
+            {
+                if (population > previous)
+                    padded[1] = _style.Green(padded[1]);
+                else if (population < previous)
+                    padded[1] = _style.Red(padded[1]);
+                else
+                    padded[1] = _style.Gray(padded[1]);
+            }
+
+            padded[2] = _style.Green(padded[2]);
+            padded[3] = _style.Red(padded[3]);
+            padded[4] = _style.Yellow(padded[4]);
+            padded[6] = _style.Cyan(padded[6]);
+            padded[7] = _style.Magenta(padded[7]);
+
+            _style.WriteLine(string.Join("  ", padded));
+            _lastPopulation = population;
+        }
+
+        private static string PadLeft(string text, int width) => text.PadLeft(width);
+    }
+
+    private sealed class CsvRecorder : IDisposable
+    {
+        private readonly StreamWriter _writer;
+
+        public CsvRecorder(string path)
+        {
+            string? directory = Path.GetDirectoryName(path);
+            if (!string.IsNullOrEmpty(directory))
+                Directory.CreateDirectory(directory);
+
+            _writer = new StreamWriter(path) { AutoFlush = true };
+            _writer.WriteLine("tick,population,births,deaths,avgEnergy,avgComplexity,avgAge,avgSignal,maxGeneration");
+        }
+
+        public void WriteRow(CliReportRow row)
+        {
+            _writer.WriteLine(FormattableString.Invariant(
+                $"{row.Tick},{row.Stats.Population},{row.Births},{row.Deaths},{row.Stats.AvgEnergy:F3},{row.Stats.AvgComplexity:F3},{row.Stats.AvgAge:F2},{row.Stats.AvgAbsSignal:F4},{row.Stats.MaxGeneration}"));
+        }
+
+        public void Dispose() => _writer.Dispose();
+    }
+}

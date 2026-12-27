@@ -2,5 +2,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/SimEvolution.Tests/SimEvolution.Tests.csproj" />
   </Folder>
+  <Project Path="SimEvolution.Cli/SimEvolution.Cli.csproj" />
+  <Project Path="SimEvolution.Core/SimEvolution.Core.csproj" />
   <Project Path="SimEvolution/SimEvolution.csproj" />
 </Solution>

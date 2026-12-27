@@ -19,7 +19,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\SimEvolution\SimEvolution.csproj" />
+    <ProjectReference Include="..\..\SimEvolution.Core\SimEvolution.Core.csproj" />
+    <ProjectReference Include="..\..\SimEvolution.Cli\SimEvolution.Cli.csproj" />
   </ItemGroup>
 
 </Project>
