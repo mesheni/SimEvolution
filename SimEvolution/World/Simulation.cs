@@ -3,7 +3,13 @@ using SimEvolution.Brain;
 
 namespace SimEvolution.World;
 
-public sealed record Stats(int Population, float AvgComplexity, float AvgEnergy, float AvgAge, int MaxGeneration);
+public sealed record Stats(
+    int Population,
+    float AvgComplexity,
+    float AvgEnergy,
+    float AvgAge,
+    float AvgAbsSignal,
+    int MaxGeneration);
 
 public sealed class Simulation
 {
@@ -41,8 +47,14 @@ public sealed class Simulation
         foreach (var o in Organisms)
         {
             BuildInputs(o, inputs);
-            Act(o, o.Network.Activate(inputs));
+            var outputs = o.Network.Activate(inputs);
+            o.NextSignal = outputs[Genome.SignalOutputIndex];
+            Act(o, outputs);
         }
+
+        // Signals take effect on the next tick so every organism reacts to the same snapshot.
+        foreach (var o in Organisms)
+            o.Signal = o.NextSignal;
 
         Organisms.AddRange(_newborns);
         _newborns.Clear();
@@ -58,17 +70,39 @@ public sealed class Simulation
     public Stats GetStats()
     {
         if (Organisms.Count == 0)
-            return new Stats(0, 0f, 0f, 0f, 0);
+            return new Stats(0, 0f, 0f, 0f, 0f, 0);
 
         return new Stats(
             Organisms.Count,
             (float)Organisms.Average(o => o.Genome.Complexity),
             (float)Organisms.Average(o => o.Energy),
             (float)Organisms.Average(o => o.Age),
+            (float)Organisms.Average(o => Math.Abs(o.Signal)),
             Organisms.Max(o => o.Generation));
     }
 
-    // Inputs: food (proximity, sin, cos), organism (proximity, sin, cos), energy, heading (sin, cos), environment, bias.
+    public Organism? BestOrganism()
+    {
+        Organism? best = null;
+        foreach (var o in Organisms)
+            if (best == null || o.Energy > best.Energy
+                || (o.Energy == best.Energy && o.Genome.Complexity > best.Genome.Complexity))
+                best = o;
+        return best;
+    }
+
+    public bool TryAddOrganism(Genome genome)
+    {
+        if (Organisms.Count >= Config.MaxOrganisms)
+            return false;
+
+        Organisms.Add(new Organism(genome, RandomPosition(),
+            (float)(_rng.NextDouble() * TwoPi), Config.StartEnergy, 0));
+        return true;
+    }
+
+    // Inputs: food (proximity, sin, cos), organism (proximity, sin, cos), received signal,
+    // energy, heading (sin, cos), environment, bias.
     private void BuildInputs(Organism o, double[] x)
     {
         var cfg = Config;
@@ -82,22 +116,24 @@ public sealed class Simulation
             x[2] = MathF.Cos(rel);
         }
 
-        if (NearestOrganism(o, out float od, out Vector2 odelta))
+        var nearest = NearestOrganism(o, out float od, out Vector2 odelta);
+        if (nearest != null)
         {
             x[3] = 1 - Math.Min(od, cfg.SenseRange) / cfg.SenseRange;
             float rel = MathF.Atan2(odelta.Y, odelta.X) - o.Heading;
             x[4] = MathF.Sin(rel);
             x[5] = MathF.Cos(rel);
+            x[Genome.SignalInputIndex] = nearest.Signal;
         }
 
-        x[6] = o.Energy / cfg.MaxEnergy;
-        x[7] = MathF.Sin(o.Heading);
-        x[8] = MathF.Cos(o.Heading);
-        x[9] = EnvironmentAt(o.Position) * 2 - 1;
-        x[10] = 1;
+        x[7] = o.Energy / cfg.MaxEnergy;
+        x[8] = MathF.Sin(o.Heading);
+        x[9] = MathF.Cos(o.Heading);
+        x[10] = EnvironmentAt(o.Position) * 2 - 1;
+        x[11] = 1;
     }
 
-    // Outputs: turn, speed, eat intent, reproduce intent.
+    // Outputs: turn, speed, eat intent, reproduce intent; signal output is read in Step.
     private void Act(Organism o, double[] outputs)
     {
         var cfg = Config;
@@ -163,11 +199,11 @@ public sealed class Simulation
         return found;
     }
 
-    private bool NearestOrganism(Organism self, out float dist, out Vector2 delta)
+    private Organism? NearestOrganism(Organism self, out float dist, out Vector2 delta)
     {
         dist = float.MaxValue;
         delta = default;
-        bool found = false;
+        Organism? nearest = null;
         foreach (var other in Organisms)
         {
             if (ReferenceEquals(other, self))
@@ -178,10 +214,10 @@ public sealed class Simulation
             {
                 dist = len;
                 delta = d;
-                found = true;
+                nearest = other;
             }
         }
-        return found;
+        return nearest;
     }
 
     // Shortest vector from one point to another on the torus-shaped world.

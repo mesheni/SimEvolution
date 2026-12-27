@@ -22,4 +22,6 @@ public sealed class Organism
     public float Energy { get; set; }
     public int Generation { get; }
     public int Age { get; set; }
+    public double Signal { get; set; }
+    public double NextSignal { get; set; }
 }

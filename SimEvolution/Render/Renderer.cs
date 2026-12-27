@@ -11,8 +11,10 @@ public sealed class Renderer
     private static readonly Color FoodColor = new(90, 220, 90, 255);
     private static readonly Color SimpleColor = new(80, 160, 255, 255);
     private static readonly Color ComplexColor = new(255, 120, 40, 255);
+    private static readonly Color SignalPositiveColor = new(80, 220, 255, 255);
+    private static readonly Color SignalNegativeColor = new(255, 100, 220, 255);
 
-    public void Draw(Simulation sim, bool paused, int speed, int seed)
+    public void Draw(Simulation sim, bool paused, int speed, int seed, string? notice = null)
     {
         var cfg = sim.Config;
         Raylib.BeginDrawing();
@@ -25,6 +27,13 @@ public sealed class Renderer
 
         foreach (var o in sim.Organisms)
         {
+            float magnitude = (float)Math.Abs(o.Signal);
+            if (magnitude > 0.05f)
+            {
+                var halo = o.Signal > 0 ? SignalPositiveColor : SignalNegativeColor;
+                Raylib.DrawCircleLinesV(o.Position, cfg.Radius + 2f + magnitude * 6f, halo);
+            }
+
             float t = Math.Clamp(o.Genome.Complexity / 25f, 0f, 1f);
             var color = Mix(SimpleColor, ComplexColor, t);
             Raylib.DrawCircleV(o.Position, cfg.Radius, color);
@@ -33,6 +42,7 @@ public sealed class Renderer
         }
 
         DrawHud(sim, paused, speed, seed);
+        DrawNotice(sim, notice);
         Raylib.EndDrawing();
     }
 
@@ -66,9 +76,22 @@ public sealed class Renderer
         Raylib.DrawText($"Avg energy: {stats.AvgEnergy:F1}", x, y, 18, Color.White); y += line;
         Raylib.DrawText($"Avg brain size: {stats.AvgComplexity:F1}", x, y, 18, Color.White); y += line;
         Raylib.DrawText($"Avg age: {stats.AvgAge:F0}", x, y, 18, Color.White); y += line;
+        Raylib.DrawText($"Avg |signal|: {stats.AvgAbsSignal:F2}", x, y, 18, Color.White); y += line;
         Raylib.DrawText($"Max generation: {stats.MaxGeneration}", x, y, 18, Color.White); y += line * 2;
         Raylib.DrawText("Space: pause  Up/Down: speed", x, y, 14, Color.Gray); y += line - 4;
-        Raylib.DrawText("R: new world", x, y, 14, Color.Gray);
+        Raylib.DrawText("R: new world  S: save  L: load", x, y, 14, Color.Gray);
+    }
+
+    private static void DrawNotice(Simulation sim, string? notice)
+    {
+        if (notice == null)
+            return;
+
+        const int pad = 8;
+        int textWidth = Raylib.MeasureText(notice, 18);
+        int boxY = (int)sim.Config.Height - 42;
+        Raylib.DrawRectangle(10, boxY, textWidth + pad * 2, 30, new Color(20, 20, 25, 255));
+        Raylib.DrawText(notice, 10 + pad, boxY + 6, 18, Color.Yellow);
     }
 
     private static Color Mix(Color a, Color b, float t) => new(

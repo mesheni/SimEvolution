@@ -23,8 +23,10 @@ public sealed class ConnectionGene
 
 public sealed class Genome
 {
-    public const int InputCount = 11;
-    public const int OutputCount = 4;
+    public const int InputCount = 12;
+    public const int OutputCount = 5;
+    public const int SignalInputIndex = 6;
+    public const int SignalOutputIndex = 4;
 
     private static int _nextHiddenId = 1000;
 
@@ -35,6 +37,13 @@ public sealed class Genome
     public static int OutputId(int index) => InputCount + index;
 
     public static int NextHiddenId() => _nextHiddenId++;
+
+    // Loaded genomes may contain hidden ids created by another process; keep new ids unique.
+    public static void ReserveHiddenIdsAbove(int maxNodeId)
+    {
+        if (maxNodeId >= _nextHiddenId)
+            _nextHiddenId = maxNodeId + 1;
+    }
 
     public static Genome CreateMinimal(Random rng)
     {
