@@ -37,6 +37,40 @@ public class BrainTests
     }
 
     [Fact]
+    public void Mutate_WeightReplaceChance_IsAppliedAsConfiguredShare()
+    {
+        var genome = new Genome();
+        for (int i = 0; i < Genome.InputCount; i++)
+            genome.Nodes.Add(new NodeGene(i, NodeType.Input));
+        for (int o = 0; o < Genome.OutputCount; o++)
+            genome.Nodes.Add(new NodeGene(Genome.OutputId(o), NodeType.Output));
+        genome.Connections.Add(new ConnectionGene(0, Genome.OutputId(0), 0.7));
+        var settings = new MutationSettings
+        {
+            WeightPerturbChance = 0.8,
+            WeightReplaceChance = 0.1,
+            AddConnectionChance = 0,
+            AddNodeChance = 0,
+            ToggleChance = 0,
+        };
+        // First roll 0.85 lands in the replacement interval [0.8, 0.9); next roll becomes the new weight.
+        var rng = new SequenceRandom(0.85, 0.5);
+
+        Mutator.Mutate(genome, rng, settings);
+
+        Assert.Equal(0.0, genome.Connections[0].Weight);
+    }
+
+    private sealed class SequenceRandom : Random
+    {
+        private readonly Queue<double> _values;
+
+        public SequenceRandom(params double[] values) => _values = new Queue<double>(values);
+
+        public override double NextDouble() => _values.Count > 0 ? _values.Dequeue() : 0.0;
+    }
+
+    [Fact]
     public void Clone_IsIndependentOfOriginal()
     {
         var genome = Genome.CreateMinimal(new Random(7));

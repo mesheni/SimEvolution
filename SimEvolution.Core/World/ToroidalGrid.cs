@@ -60,23 +60,27 @@ internal sealed class ToroidalGrid
     }
 
     public bool FindNearest(Vector2 center, float maxDistance, int excludeId,
-        out int foundId, out float distance, out Vector2 delta)
+        out int foundId, out float distance, out Vector2 delta, Func<int, bool>? accept = null)
     {
         foundId = -1;
         distance = float.MaxValue;
         delta = default;
-        if (_positions.Count == 0 || maxDistance < 0f)
+        if (_positions.Count == 0 || maxDistance < 0f || float.IsNaN(maxDistance))
             return false;
 
         Vector2 c = Wrap(center);
         float maxDistSq = maxDistance * maxDistance;
-        int cellRadiusX = (int)MathF.Ceiling(maxDistance / _cellWidth);
-        int cellRadiusY = (int)MathF.Ceiling(maxDistance / _cellHeight);
         int centerCellX = CellX(c.X);
         int centerCellY = CellY(c.Y);
 
-        bool allCols = cellRadiusX * 2 + 1 >= _cols;
-        bool allRows = cellRadiusY * 2 + 1 >= _rows;
+        // Compute the radius in floating point first: very large or infinite
+        // distances must select all cells instead of overflowing an int cast.
+        double radiusX = Math.Ceiling((double)maxDistance / _cellWidth);
+        double radiusY = Math.Ceiling((double)maxDistance / _cellHeight);
+        bool allCols = radiusX * 2 + 1 >= _cols;
+        bool allRows = radiusY * 2 + 1 >= _rows;
+        int cellRadiusX = allCols ? 0 : (int)radiusX;
+        int cellRadiusY = allRows ? 0 : (int)radiusY;
         int colStart = allCols ? 0 : Mod(centerCellX - cellRadiusX, _cols);
         int colCount = allCols ? _cols : cellRadiusX * 2 + 1;
         int rowStart = allRows ? 0 : Mod(centerCellY - cellRadiusY, _rows);
@@ -95,7 +99,7 @@ internal sealed class ToroidalGrid
                 for (int k = 0; k < cell.Count; k++)
                 {
                     int id = cell[k];
-                    if (id == excludeId)
+                    if (id == excludeId || (accept != null && !accept(id)))
                         continue;
                     Vector2 d = Delta(c, _positions[id]);
                     float lenSq = d.X * d.X + d.Y * d.Y;

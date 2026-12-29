@@ -25,11 +25,12 @@ public sealed class Simulation
     private readonly List<Organism> _newborns = new();
     private readonly ToroidalGrid _organismGrid;
     private readonly ToroidalGrid _foodGrid;
-    private double _nearestDistanceSum;
-    private int _nearestDistanceCount;
+    private int _maxGeneration;
 
     public Simulation(SimConfig config, int seed)
     {
+        if (config.InitialOrganisms > config.MaxOrganisms)
+            throw new ArgumentException("InitialOrganisms cannot exceed MaxOrganisms.");
         Config = config;
         _rng = new Random(seed);
         float cellSize = MathF.Max(16f, config.SenseRange * 0.5f);
@@ -40,9 +41,10 @@ public sealed class Simulation
             _hotspots.Add(RandomPosition());
         for (int i = 0; i < config.FoodCount; i++)
             Food.Add(SpawnFood());
+        float initialEnergy = MathF.Min(config.StartEnergy, config.MaxEnergy);
         for (int i = 0; i < config.InitialOrganisms; i++)
             Organisms.Add(new Organism(Genome.CreateMinimal(_rng), RandomPosition(),
-                (float)(_rng.NextDouble() * TwoPi), config.StartEnergy, 0));
+                (float)(_rng.NextDouble() * TwoPi), initialEnergy, 0));
     }
 
     public SimConfig Config { get; }
@@ -63,15 +65,15 @@ public sealed class Simulation
         RebuildGrids();
         var inputs = new double[Genome.InputCount];
         var attackIntents = new float[Organisms.Count];
-        _nearestDistanceSum = 0;
-        _nearestDistanceCount = 0;
 
         for (int i = 0; i < Organisms.Count; i++)
         {
             var o = Organisms[i];
+            if (o.Generation > _maxGeneration)
+                _maxGeneration = o.Generation;
             BuildInputs(o, i, inputs);
             var outputs = o.Network.Activate(inputs);
-            Act(o, i, outputs);
+            Act(o, outputs);
             if (Config.ParasitismEnabled && outputs[Genome.ParasitizeOutputIndex] > 0)
                 attackIntents[i] = (float)outputs[Genome.ParasitizeOutputIndex] * Config.ParasiteDrainPerTick;
         }
@@ -107,12 +109,11 @@ public sealed class Simulation
     {
         int n = Organisms.Count;
         if (n == 0)
-            return new Stats(0, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0);
+            return new Stats(0, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, _maxGeneration);
 
         double sumComplexity = 0, sumHidden = 0, sumConnections = 0;
         double sumEnergy = 0, sumAge = 0, sumGeneration = 0;
         double sumAbsSignal = 0, sumSignal = 0, sumSignalSq = 0;
-        int maxGeneration = 0;
 
         foreach (var o in Organisms)
         {
@@ -122,8 +123,8 @@ public sealed class Simulation
             sumEnergy += o.Energy;
             sumAge += o.Age;
             sumGeneration += o.Generation;
-            if (o.Generation > maxGeneration)
-                maxGeneration = o.Generation;
+            if (o.Generation > _maxGeneration)
+                _maxGeneration = o.Generation;
             double signal = o.Signal;
             sumSignal += signal;
             sumAbsSignal += Math.Abs(signal);
@@ -135,9 +136,7 @@ public sealed class Simulation
         double variance = sumSignalSq * inv - meanSignal * meanSignal;
         if (variance < 0)
             variance = 0;
-        float avgNearest = _nearestDistanceCount > 0
-            ? (float)(_nearestDistanceSum / _nearestDistanceCount)
-            : 0f;
+        float avgNearest = ComputeAvgNearestDistance(n);
 
         return new Stats(
             n,
@@ -150,7 +149,43 @@ public sealed class Simulation
             (float)(sumAbsSignal * inv),
             (float)Math.Sqrt(variance),
             avgNearest,
-            maxGeneration);
+            _maxGeneration);
+    }
+
+    // Averages the true toroidal nearest-neighbor distance over all living organisms.
+    private float ComputeAvgNearestDistance(int n)
+    {
+        if (n < 2 || Config.Width <= 0f || Config.Height <= 0f)
+            return 0f;
+
+        float cellSize = MathF.Max(16f, MathF.Sqrt(Config.Width * Config.Height / n));
+        var grid = new ToroidalGrid(Config.Width, Config.Height, cellSize);
+        foreach (var o in Organisms)
+            grid.Add(o.Position);
+
+        float maxRadius = MathF.Sqrt(
+            Config.Width * Config.Width / 4f + Config.Height * Config.Height / 4f) + 0.01f;
+        double sum = 0;
+        int count = 0;
+
+        for (int i = 0; i < n; i++)
+        {
+            float radius = MathF.Min(cellSize, maxRadius);
+            for (int attempt = 0; attempt < 64; attempt++)
+            {
+                if (grid.FindNearest(Organisms[i].Position, radius, i, out _, out float dist, out _))
+                {
+                    sum += dist;
+                    count++;
+                    break;
+                }
+                if (radius >= maxRadius)
+                    break;
+                radius = MathF.Min(radius * 2f, maxRadius);
+            }
+        }
+
+        return count > 0 ? (float)(sum / count) : 0f;
     }
 
     public Organism? BestOrganism()
@@ -169,7 +204,7 @@ public sealed class Simulation
             return false;
 
         Organisms.Add(new Organism(genome, RandomPosition(),
-            (float)(_rng.NextDouble() * TwoPi), Config.StartEnergy, 0));
+            (float)(_rng.NextDouble() * TwoPi), MathF.Min(Config.StartEnergy, Config.MaxEnergy), 0));
         return true;
     }
 
@@ -197,8 +232,6 @@ public sealed class Simulation
             x[5] = MathF.Cos(rel);
             if (cfg.SignalsEnabled)
                 x[Genome.SignalInputIndex] = nearest.Signal;
-            _nearestDistanceSum += od;
-            _nearestDistanceCount++;
         }
 
         x[7] = o.Energy / cfg.MaxEnergy;
@@ -209,13 +242,12 @@ public sealed class Simulation
     }
 
     // Outputs: turn, speed, eat intent, reproduce intent, signal, parasitize intent.
-    private void Act(Organism o, int index, double[] outputs)
+    private void Act(Organism o, double[] outputs)
     {
         var cfg = Config;
         o.Heading = WrapAngle(o.Heading + (float)outputs[0] * cfg.TurnRate);
         float speed = (float)(outputs[1] + 1.0) * 0.5f * cfg.MaxSpeed;
         o.Position = Wrap(o.Position + Direction(o.Heading) * speed);
-        _organismGrid.Update(index, o.Position);
 
         double emittedSignal = cfg.SignalsEnabled ? outputs[Genome.SignalOutputIndex] : 0.0;
         o.NextSignal = emittedSignal;
@@ -225,11 +257,11 @@ public sealed class Simulation
 
         if (outputs[2] > 0)
             TryEat(o);
-        if (outputs[3] > 0 && o.Energy >= cfg.ReproduceThreshold
+        o.Energy = MathF.Min(o.Energy, cfg.MaxEnergy);
+
+        if (outputs[3] > 0 && o.Energy > 0f && o.Energy >= cfg.ReproduceThreshold
             && Organisms.Count + _newborns.Count < cfg.MaxOrganisms)
             Reproduce(o);
-
-        o.Energy = Math.Min(o.Energy, cfg.MaxEnergy);
     }
 
     private void TryEat(Organism o)
@@ -254,6 +286,8 @@ public sealed class Simulation
 
         var child = new Organism(genome, Wrap(parent.Position + RandomOffset(4f)),
             (float)(_rng.NextDouble() * TwoPi), childEnergy, parent.Generation + 1);
+        if (child.Generation > _maxGeneration)
+            _maxGeneration = child.Generation;
         _newborns.Add(child);
         Births++;
     }
@@ -294,12 +328,11 @@ public sealed class Simulation
             var parasite = Organisms[i];
             if (parasite.Energy <= 0f)
                 continue;
-            if (!_organismGrid.FindNearest(parasite.Position, Config.ParasiteRange, i, out int hostId, out _, out _))
+            if (!_organismGrid.FindNearest(parasite.Position, Config.ParasiteRange, i, out int hostId, out _, out _,
+                    id => Organisms[id].Energy > 0f))
                 continue;
 
             var host = Organisms[hostId];
-            if (host.Energy <= 0f)
-                continue;
 
             float drained = MathF.Min(requested, host.Energy);
             if (drained <= 0f)
@@ -336,7 +369,7 @@ public sealed class Simulation
 
     // Food regrows near hotspots, with a small share spawned anywhere.
     private Vector2 SpawnFood() =>
-        _rng.NextDouble() < 0.2
+        _rng.NextDouble() < 0.2 || _hotspots.Count == 0
             ? RandomPosition()
             : Wrap(_hotspots[_rng.Next(_hotspots.Count)] + RandomOffset(Config.HotspotSpread));
 }

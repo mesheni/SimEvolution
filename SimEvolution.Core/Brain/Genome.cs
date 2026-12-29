@@ -28,8 +28,7 @@ public sealed class Genome
     public const int SignalInputIndex = 6;
     public const int SignalOutputIndex = 4;
     public const int ParasitizeOutputIndex = 5;
-
-    private static int _nextHiddenId = 1000;
+    private const int FirstHiddenId = 1000;
 
     public List<NodeGene> Nodes { get; } = new();
     public List<ConnectionGene> Connections { get; } = new();
@@ -37,13 +36,17 @@ public sealed class Genome
     // Input ids are 0..InputCount-1, output ids follow them; hidden ids come from a counter.
     public static int OutputId(int index) => InputCount + index;
 
-    public static int NextHiddenId() => _nextHiddenId++;
-
-    // Loaded genomes may contain hidden ids created by another process; keep new ids unique.
-    public static void ReserveHiddenIdsAbove(int maxNodeId)
+    // Allocate hidden node ids per genome so evolution with the same seed is reproducible
+    // and loading one genome cannot affect unrelated simulations.
+    public int NextHiddenId()
     {
-        if (maxNodeId >= _nextHiddenId)
-            _nextHiddenId = maxNodeId + 1;
+        int maxId = FirstHiddenId - 1;
+        foreach (var node in Nodes)
+            if (node.Id > maxId)
+                maxId = node.Id;
+        if (maxId == int.MaxValue)
+            throw new InvalidOperationException("No hidden node ids are available.");
+        return maxId + 1;
     }
 
     public static Genome CreateMinimal(Random rng)

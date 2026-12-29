@@ -1,3 +1,4 @@
+using System.Numerics;
 using SimEvolution.Brain;
 using SimEvolution.World;
 using Xunit;
@@ -98,6 +99,40 @@ public class CommunicationTests
 
         Assert.True(o.Signal > 0.9);
         Assert.True(o.Energy < 96f);
+    }
+
+    [Fact]
+    public void Sensing_UsesSameSnapshotRegardlessOfOrganismOrder()
+    {
+        var config = new SimConfig
+        {
+            InitialOrganisms = 0, FoodCount = 0, SenseRange = 30f, ParasitismEnabled = false,
+            SignalsEnabled = false,
+        };
+        float headingA = RunOrder(config, reversed: false);
+        float headingB = RunOrder(config, reversed: true);
+
+        Assert.True(headingA > 0.05f);
+        Assert.Equal(headingA, headingB, 5);
+    }
+
+    private static float RunOrder(SimConfig config, bool reversed)
+    {
+        var sim = new Simulation(config, 1);
+        var receptor = CleanGenome();
+        receptor.Connections.Add(new ConnectionGene(3, Genome.OutputId(0), 10));
+        var mover = CleanGenome();
+        mover.Connections.Add(new ConnectionGene(11, Genome.OutputId(1), 10));
+        Assert.True(sim.TryAddOrganism(receptor));
+        Assert.True(sim.TryAddOrganism(mover));
+        sim.Organisms[0].Position = new Vector2(100, 100);
+        sim.Organisms[1].Position = new Vector2(128, 100);
+        sim.Organisms[0].Heading = 0f;
+        sim.Organisms[1].Heading = 0f;
+        if (reversed)
+            (sim.Organisms[0], sim.Organisms[1]) = (sim.Organisms[1], sim.Organisms[0]);
+        sim.Step();
+        return (reversed ? sim.Organisms[1] : sim.Organisms[0]).Heading;
     }
 
     private static Genome CleanGenome()

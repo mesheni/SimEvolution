@@ -33,6 +33,7 @@ public static class CliOutput
         WriteOption(output, style, "--parasite-efficiency <float>", "Parasite gain fraction 0..1 (default: 0.75)");
         WriteOption(output, style, "--csv <path>", "Write periodic statistics to a CSV file");
         WriteOption(output, style, "--save-genome <path>", "Save the best organism's genome as JSON");
+        WriteOption(output, style, "--load-genome <path>", "Load a genome from JSON and add it at startup");
         WriteOption(output, style, "--color <mode>", "auto, always or never (default: auto)");
         WriteOption(output, style, "-h, --help", "Show this help");
 

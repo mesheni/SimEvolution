@@ -16,11 +16,13 @@ public static class Mutator
 
     public static void Mutate(Genome genome, Random rng, MutationSettings s)
     {
+        double replaceLimit = Math.Min(s.WeightPerturbChance + s.WeightReplaceChance, 1.0);
         foreach (var c in genome.Connections)
         {
-            if (rng.NextDouble() < s.WeightPerturbChance)
+            double roll = rng.NextDouble();
+            if (roll < s.WeightPerturbChance)
                 c.Weight = Math.Clamp(c.Weight + rng.NextGaussian() * s.WeightStep, -MaxWeight, MaxWeight);
-            else if (rng.NextDouble() < s.WeightReplaceChance)
+            else if (roll < replaceLimit)
                 c.Weight = rng.NextDouble() * 2 - 1;
         }
 
@@ -58,7 +60,7 @@ public static class Mutator
         var split = enabled[rng.Next(enabled.Count)];
         split.Enabled = false;
 
-        int id = Genome.NextHiddenId();
+        int id = genome.NextHiddenId();
         genome.Nodes.Add(new NodeGene(id, NodeType.Hidden));
         genome.Connections.Add(new ConnectionGene(split.From, id, 1.0));
         genome.Connections.Add(new ConnectionGene(id, split.To, split.Weight));

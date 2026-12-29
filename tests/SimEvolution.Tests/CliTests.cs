@@ -21,6 +21,7 @@ public class CliTests
         Assert.True(options.ParasitismEnabled);
         Assert.Null(options.StartEnergy);
         Assert.Null(options.ParasiteDrain);
+        Assert.Null(options.LoadGenomePath);
     }
 
     [Fact]
@@ -112,6 +113,79 @@ public class CliTests
         Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--parasite-efficiency", "1.5" }));
     }
 
+    [Theory]
+    [InlineData("--max-energy", "NaN")]
+    [InlineData("--max-energy", "Infinity")]
+    [InlineData("--parasite-range", "Infinity")]
+    [InlineData("--parasite-range", "NaN")]
+    [InlineData("--parasite-efficiency", "NaN")]
+    [InlineData("--start-energy", "1e40")]
+    [InlineData("--energy-per-food", "-Infinity")]
+    public void Parse_NonFiniteFloat_Throws(string option, string value)
+    {
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { option, value }));
+    }
+
+    [Theory]
+    [InlineData("--organisms", "20", "--max-organisms", "10")]
+    [InlineData("--organisms", "500")]
+    [InlineData("--max-organisms", "1000001")]
+    public void Parse_InvalidPopulationRelationship_Throws(params string[] extra)
+    {
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(extra));
+    }
+
+    [Fact]
+    public void Parse_StartEnergyAboveMaxEnergy_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            CliOptions.Parse(new[] { "--start-energy", "300", "--max-energy", "200" }));
+    }
+
+    [Fact]
+    public void Parse_ReproduceThresholdAboveMaxEnergy_Throws()
+    {
+        Assert.Throws<ArgumentException>(() =>
+            CliOptions.Parse(new[] { "--reproduce-threshold", "300", "--max-energy", "200" }));
+    }
+
+    [Fact]
+    public void Parse_EffectiveMaxEnergyBelowDefaultStartOrThreshold_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--max-energy", "80" }));
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--max-energy", "120" }));
+    }
+
+    [Fact]
+    public void Parse_FoodAboveLimit_Throws()
+    {
+        Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--food", "1000001" }));
+    }
+
+    [Fact]
+    public void Parse_SupportsEqualsSyntaxAndLoadGenome()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed=7", "--ticks=25", "--report=0", "--signals=off", "--color=never",
+            "--load-genome=genome.json",
+        });
+
+        Assert.Equal(7, options.Seed);
+        Assert.Equal(25, options.Ticks);
+        Assert.Equal(0, options.ReportEvery);
+        Assert.False(options.SignalsEnabled);
+        Assert.Equal(ColorMode.Never, options.Color);
+        Assert.Equal("genome.json", options.LoadGenomePath);
+    }
+
+    [Fact]
+    public void Parse_DoesNotConsumeNextOptionAsValue()
+    {
+        var ex = Assert.Throws<ArgumentException>(() => CliOptions.Parse(new[] { "--seed", "--ticks", "10" }));
+        Assert.Contains("Missing value for --seed", ex.Message);
+    }
+
     [Fact]
     public void Run_ProducesFormattedTableAndSummary()
     {
@@ -129,7 +203,8 @@ public class CliTests
         string text = output.ToString();
         Assert.Contains("SimEvolution", text);
         Assert.Contains("seed 1", text);
-        Assert.Contains("tick", text);
+        Assert.Contains(text.Split('\n'), l => l.Contains("tick") && l.Contains("pop")
+            && l.Contains("births") && l.Contains("deaths"));
         Assert.Contains("Final summary", text);
         Assert.Contains("Ticks run: 30", text);
         Assert.Contains("signals on", text);
@@ -217,6 +292,8 @@ public class CliTests
             Assert.StartsWith("tick,population,births,deaths,", lines[0]);
             Assert.Contains("parasitismAttacks", lines[0]);
             Assert.Contains("avgHiddenNodes", lines[0]);
+            Assert.Contains("avgAbsSignal", lines[0]);
+            Assert.DoesNotContain(",avgSignal,", lines[0]);
 
             var genome = GenomeIO.Load(genomePath);
             Assert.NotEmpty(genome.Nodes);
@@ -227,6 +304,127 @@ public class CliTests
         finally
         {
             if (File.Exists(csvPath)) File.Delete(csvPath);
+            if (File.Exists(genomePath)) File.Delete(genomePath);
+        }
+    }
+
+    [Fact]
+    public void Run_SmallNonZeroBannerValuesArePreserved()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed", "1", "--ticks", "0", "--report", "0", "--brain-cost", "0.00001", "--color", "never",
+        });
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+        Assert.Equal(0, code);
+        Assert.Contains("brain cost 0.00001", output.ToString());
+    }
+
+    [Fact]
+    public void Run_ZeroPopulation_IsExtinctAtTickZero()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed", "1", "--ticks", "10", "--report", "0", "--organisms", "0",
+            "--max-organisms", "10", "--food", "0", "--color", "never",
+        });
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+        Assert.Equal(0, code);
+        string text = output.ToString();
+        Assert.Contains("Extinction: population reached zero at tick 0.", text);
+        Assert.Contains("Ticks run: 0", text);
+    }
+
+    [Fact]
+    public void Run_InvalidCsvPath_ReturnsIoErrorInsteadOfThrowing()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed", "1", "--ticks", "0", "--report", "0", "--csv", "", "--color", "never",
+        });
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+        Assert.Equal(1, code);
+        Assert.Contains("cannot open CSV file", error.ToString());
+    }
+
+    [Fact]
+    public void Run_InvalidSaveGenomePath_ReturnsIoErrorAndStillPrintsSummary()
+    {
+        var options = CliOptions.Parse(new[]
+        {
+            "--seed", "1", "--ticks", "0", "--report", "0", "--save-genome", "", "--color", "never",
+        });
+        var output = new StringWriter();
+        var error = new StringWriter();
+
+        int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+        Assert.Equal(1, code);
+        Assert.Contains("cannot save genome", error.ToString());
+        Assert.Contains("Final summary", output.ToString());
+    }
+
+    [Fact]
+    public void Run_LoadGenome_AddsOrganism()
+    {
+        string genomePath = Path.Combine(Path.GetTempPath(), $"sim-evo-{Guid.NewGuid():N}.json");
+        try
+        {
+            GenomeIO.Save(Genome.CreateMinimal(new Random(1)), genomePath);
+            var options = CliOptions.Parse(new[]
+            {
+                "--seed", "1", "--ticks", "0", "--report", "0", "--organisms", "0",
+                "--max-organisms", "10", "--food", "0", "--load-genome", genomePath, "--color", "never",
+            });
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+            Assert.Equal(0, code);
+            Assert.Contains("Population: 1", output.ToString());
+            Assert.Equal("", error.ToString());
+        }
+        finally
+        {
+            if (File.Exists(genomePath)) File.Delete(genomePath);
+        }
+    }
+
+    [Fact]
+    public void Run_LoadGenomeInvalidJson_ReturnsIoError()
+    {
+        string genomePath = Path.Combine(Path.GetTempPath(), $"sim-evo-{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(genomePath, "{ not json");
+            var options = CliOptions.Parse(new[]
+            {
+                "--seed", "1", "--ticks", "0", "--report", "0", "--organisms", "0",
+                "--max-organisms", "10", "--food", "0", "--load-genome", genomePath, "--color", "never",
+            });
+            var output = new StringWriter();
+            var error = new StringWriter();
+
+            int code = HeadlessRunner.Run(options, output, error, useColor: false);
+
+            Assert.Equal(1, code);
+            Assert.Contains("cannot load genome", error.ToString());
+        }
+        finally
+        {
             if (File.Exists(genomePath)) File.Delete(genomePath);
         }
     }

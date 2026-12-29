@@ -18,12 +18,32 @@ public sealed record CliReportRow(
 
 public static class HeadlessRunner
 {
-    public static int Run(CliOptions options, TextWriter output, TextWriter error, bool useColor)
+    public static int Run(CliOptions options, TextWriter output, TextWriter error, bool useColor, bool? useErrorColor = null)
     {
         var style = new StyledWriter(output, useColor);
-        var errorStyle = new StyledWriter(error, useColor);
+        var errorStyle = new StyledWriter(error, useErrorColor ?? useColor);
         var config = options.ToConfig();
         var sim = new Simulation(config, options.Seed);
+
+        if (options.LoadGenomePath is not null)
+        {
+            try
+            {
+                var genome = GenomeIO.Load(options.LoadGenomePath);
+                if (!sim.TryAddOrganism(genome))
+                {
+                    errorStyle.WriteLine(errorStyle.Red(
+                        $"error: cannot add genome from '{options.LoadGenomePath}': population is full."));
+                    return 1;
+                }
+            }
+            catch (Exception ex) when (IsFileError(ex))
+            {
+                errorStyle.WriteLine(errorStyle.Red(
+                    $"error: cannot load genome from '{options.LoadGenomePath}': {ex.Message}"));
+                return 1;
+            }
+        }
 
         PrintBanner(output, style, options, config);
         var table = options.ReportEvery > 0 ? new ReportTable(output, style) : null;
@@ -35,7 +55,7 @@ public static class HeadlessRunner
             {
                 csv = new CsvRecorder(options.CsvPath);
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            catch (Exception ex) when (IsFileError(ex))
             {
                 errorStyle.WriteLine(errorStyle.Red($"error: cannot open CSV file '{options.CsvPath}': {ex.Message}"));
                 return 1;
@@ -62,7 +82,7 @@ public static class HeadlessRunner
 
             var stopwatch = Stopwatch.StartNew();
             long nextReport = options.ReportEvery > 0 ? options.ReportEvery : long.MaxValue;
-            bool extinct = false;
+            bool extinct = sim.Organisms.Count == 0;
 
             while (sim.Tick < options.Ticks && !extinct)
             {
@@ -99,7 +119,7 @@ public static class HeadlessRunner
                         GenomeIO.Save(best.Genome, options.SaveGenomePath);
                         savedPath = options.SaveGenomePath;
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    catch (Exception ex) when (IsFileError(ex))
                     {
                         errorStyle.WriteLine(errorStyle.Red($"error: cannot save genome to '{options.SaveGenomePath}': {ex.Message}"));
                         exitCode = 1;
@@ -120,21 +140,32 @@ public static class HeadlessRunner
         return exitCode;
     }
 
+    private static bool IsFileError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException;
+
+    private static string FormatNumber(float value)
+    {
+        string text = value.ToString("0.######", CultureInfo.InvariantCulture);
+        if (value != 0f && text is "0" or "-0")
+            text = value.ToString("G6", CultureInfo.InvariantCulture);
+        return text;
+    }
+
     private static void PrintBanner(TextWriter output, StyledWriter style, CliOptions options, SimConfig config)
     {
         string report = options.ReportEvery == 0 ? "off" : $"every {options.ReportEvery}";
         string signalInfo = config.SignalsEnabled
             ? (config.SignalCostPerUnit > 0f
-                ? $"on (cost {config.SignalCostPerUnit.ToString("0.####", CultureInfo.InvariantCulture)})"
+                ? $"on (cost {FormatNumber(config.SignalCostPerUnit)})"
                 : "on")
             : "off";
         string parasiteInfo = config.ParasitismEnabled
-            ? $"on (drain {config.ParasiteDrainPerTick.ToString("0.###", CultureInfo.InvariantCulture)}, range {config.ParasiteRange.ToString("0.###", CultureInfo.InvariantCulture)})"
+            ? $"on (drain {FormatNumber(config.ParasiteDrainPerTick)}, range {FormatNumber(config.ParasiteRange)})"
             : "off";
         var lines = new List<string>
         {
             $"seed {options.Seed}  ·  ticks {options.Ticks}  ·  report {report}",
-            $"organisms {config.InitialOrganisms}  ·  max pop {config.MaxOrganisms}  ·  food {config.FoodCount}  ·  brain cost {config.BrainCostPerUnit.ToString("0.####", CultureInfo.InvariantCulture)}",
+            $"organisms {config.InitialOrganisms}  ·  max pop {config.MaxOrganisms}  ·  food {config.FoodCount}  ·  brain cost {FormatNumber(config.BrainCostPerUnit)}",
             $"signals {signalInfo}  ·  parasitism {parasiteInfo}",
         };
 
@@ -201,15 +232,15 @@ public static class HeadlessRunner
     {
         private static readonly (string Title, int Width)[] Columns =
         {
-            ("tick", 7),
-            ("pop", 5),
-            ("births", 6),
-            ("deaths", 6),
-            ("energy", 7),
-            ("brain", 5),
-            ("age", 6),
-            ("signal", 6),
-            ("gen", 5),
+            ("tick", 10),
+            ("pop", 10),
+            ("births", 10),
+            ("deaths", 10),
+            ("energy", 12),
+            ("brain", 10),
+            ("age", 10),
+            ("signal", 8),
+            ("gen", 10),
         };
 
         private readonly StyledWriter _style;
@@ -278,7 +309,7 @@ public static class HeadlessRunner
                 Directory.CreateDirectory(directory);
 
             _writer = new StreamWriter(path) { AutoFlush = true };
-            _writer.WriteLine("tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttacks,parasitizedEnergy,foodEaten,avgEnergy,avgComplexity,avgHiddenNodes,avgConnections,avgAge,avgGeneration,maxGeneration,avgSignal,signalStdDev,avgNearestDistance");
+            _writer.WriteLine("tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttacks,parasitizedEnergy,foodEaten,avgEnergy,avgComplexity,avgHiddenNodes,avgConnections,avgAge,avgGeneration,maxGeneration,avgAbsSignal,signalStdDev,avgNearestDistance");
         }
 
         public void WriteRow(CliReportRow row)

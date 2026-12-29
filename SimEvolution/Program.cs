@@ -26,6 +26,8 @@ while (!Raylib.WindowShouldClose())
     {
         seed++;
         sim = new Simulation(config, seed);
+        notice = "";
+        noticeUntil = 0;
     }
     if (Raylib.IsKeyPressed(KeyboardKey.S))
     {
@@ -58,7 +60,7 @@ static string SaveBestGenome(Simulation sim, string path)
         GenomeIO.Save(best.Genome, path);
         return $"Saved best genome (gen {best.Generation}) -> {path}";
     }
-    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
     {
         return $"Save failed: {ex.Message}";
     }
@@ -73,7 +75,8 @@ static string LoadGenome(Simulation sim, string path)
             ? $"Loaded genome -> {path}"
             : "Load skipped: population is full";
     }
-    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+    catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException
+        or ArgumentException or NotSupportedException)
     {
         return $"Load failed: {ex.Message}";
     }

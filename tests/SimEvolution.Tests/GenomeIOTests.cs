@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SimEvolution.Brain;
 using Xunit;
 
@@ -79,7 +80,176 @@ public class GenomeIOTests
         string path = TempPath();
         try
         {
+            File.WriteAllText(path, "{\"version\":2,\"nodes\":[],\"connections\":[]}");
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_WrongVersion_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
             File.WriteAllText(path, "{\"version\":1,\"nodes\":[],\"connections\":[]}");
+            var ex = Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+            Assert.Contains("version", ex.Message, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_NullNodeEntry_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, "{\"version\":2,\"nodes\":[null],\"connections\":[]}");
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_NullConnectionEntry_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, JsonWithConnections(new object?[] { null }));
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ConnectionMissingWeight_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, JsonWithConnections(new object?[] { new { from = 0, to = 12 } }));
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_NodeMissingType_ThrowsInvalidData()
+    {
+        var nodes = new List<object>(CleanGenome().Nodes.Select(n => new { id = n.Id, type = n.Type.ToString() }));
+        nodes.Add(new { id = 1000 });
+        string json = JsonSerializer.Serialize(new
+        {
+            version = 2,
+            nodes,
+            connections = new[]
+            {
+                new { from = 0, to = 1000, weight = 0.5 },
+                new { from = 1000, to = Genome.OutputId(0), weight = 0.5 },
+            },
+        });
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, json);
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ConnectionIntoInput_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, JsonWithConnections(new object?[]
+            {
+                new { from = Genome.OutputId(0), to = 0, weight = 0.5 },
+            }));
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ConnectionFromOutput_ThrowsInvalidData()
+    {
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, JsonWithConnections(new object?[]
+            {
+                new { from = Genome.OutputId(0), to = Genome.OutputId(1), weight = 0.5 },
+            }));
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_ExtraInputNode_ThrowsInvalidData()
+    {
+        var nodes = CleanGenome().Nodes.Select(n => new { id = n.Id, type = n.Type.ToString() }).ToList();
+        nodes.Add(new { id = 50, type = NodeType.Input.ToString() });
+        string json = JsonSerializer.Serialize(new { version = 2, nodes, connections = Array.Empty<object>() });
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, json);
+            Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Load_MaxIntNodeId_ThrowsInvalidData()
+    {
+        var nodes = CleanGenome().Nodes.Select(n => new { id = n.Id, type = n.Type.ToString() }).ToList();
+        nodes.Add(new { id = int.MaxValue, type = NodeType.Hidden.ToString() });
+        string json = JsonSerializer.Serialize(new
+        {
+            version = 2,
+            nodes,
+            connections = new[]
+            {
+                new { from = 0, to = int.MaxValue, weight = 0.5 },
+                new { from = int.MaxValue, to = Genome.OutputId(0), weight = 0.5 },
+            },
+        });
+        string path = TempPath();
+        try
+        {
+            File.WriteAllText(path, json);
             Assert.Throws<InvalidDataException>(() => GenomeIO.Load(path));
         }
         finally
@@ -109,6 +279,12 @@ public class GenomeIOTests
 
     private static string TempPath() =>
         Path.Combine(Path.GetTempPath(), $"sim-evo-{Guid.NewGuid():N}.json");
+
+    private static string JsonWithConnections(object?[] connections)
+    {
+        var nodes = CleanGenome().Nodes.Select(n => new { id = n.Id, type = n.Type.ToString() }).ToArray();
+        return JsonSerializer.Serialize(new { version = 2, nodes, connections });
+    }
 
     private static Genome CleanGenome()
     {

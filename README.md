@@ -82,8 +82,11 @@ CLI выводит баннер с параметрами запуска, таб
 | `--parasite-efficiency <float>` | `0.75` | Доля поглощённой энергии (0..1) |
 | `--csv <path>` | — | Записать статистику в CSV |
 | `--save-genome <path>` | — | Сохранить геном лучшего организма в JSON |
+| `--load-genome <path>` | — | Загрузить геном из JSON и добавить организм при старте |
 | `--color <mode>` | `auto` | Режим цветов: `auto`, `always`, `never` |
 | `-h`, `--help` | — | Показать справку |
+
+Опции можно задавать и в форме `--name=value`. Значения с плавающей точкой должны быть конечными; `--start-energy` и `--reproduce-threshold` не могут превышать `--max-energy`, а `--organisms` — `--max-organisms`.
 
 Примеры:
 
@@ -113,7 +116,7 @@ dotnet run --project SimEvolution.Cli -- --color always
 CSV содержит колонки:
 
 ```text
-tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttacks,parasitizedEnergy,foodEaten,avgEnergy,avgComplexity,avgHiddenNodes,avgConnections,avgAge,avgGeneration,maxGeneration,avgSignal,signalStdDev,avgNearestDistance
+tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttacks,parasitizedEnergy,foodEaten,avgEnergy,avgComplexity,avgHiddenNodes,avgConnections,avgAge,avgGeneration,maxGeneration,avgAbsSignal,signalStdDev,avgNearestDistance
 ```
 
 ## Модель симуляции
@@ -125,7 +128,7 @@ tick,population,births,deaths,starvationDeaths,parasitismDeaths,parasitismAttack
 - Энергия расходуется на базовый метаболизм, сложность мозга, движение и сигнал; размножение делит энергию и наследует геном с мутациями.
 - Сигналы обновляются синхронно раз в тик: организм получает сигнал ближайшего соседа в радиусе восприятия. Обмен можно отключить (`--signals off`), а эмиссию сделать платной (`--signal-cost`).
 - Паразитизм: если выход «паразитировать» положителен и рядом в пределах `--parasite-range` есть другой организм, паразит забирает до `--parasite-drain` энергии за тик с эффективностью `--parasite-efficiency`. Жертва может погибнуть; такая смерть учитывается отдельно (`parasitismDeaths`).
-- Телеметрия разделяет сложность мозга на скрытые узлы и включённые связи, считает среднее поколение, разброс сигналов, среднее расстояние до ближайшего соседа, съеденную еду и смерти по причинам.
+- Телеметрия разделяет сложность мозга на скрытые узлы и включённые связи, считает среднее поколение, разброс сигналов, среднее расстояние до ближайшего соседа (по всем живым организмам, с учётом тора), съеденную еду и смерти по причинам; максимальное поколение сохраняется как пик за весь прогон.
 - Геномы сохраняются в JSON (`GenomeIO`, версия формата 2) с проверкой структуры и ацикличности.
 
 ## Лицензия

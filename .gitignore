@@ -483,3 +483,5 @@ $RECYCLE.BIN/
 
 # Simulator runtime files
 saved_genome.json
+run.csv
+best.json

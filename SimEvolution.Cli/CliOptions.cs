@@ -10,6 +10,8 @@ public sealed class CliOptions
     public const int DefaultSeed = 42;
     public const int DefaultTicks = 5000;
     public const int DefaultReportEvery = 100;
+    public const int MaxPopulationLimit = 1_000_000;
+    public const int MaxFoodLimit = 1_000_000;
 
     public int Seed { get; init; } = DefaultSeed;
     public int Ticks { get; init; } = DefaultTicks;
@@ -32,6 +34,7 @@ public sealed class CliOptions
     public float? ParasiteEfficiency { get; init; }
     public string? CsvPath { get; init; }
     public string? SaveGenomePath { get; init; }
+    public string? LoadGenomePath { get; init; }
     public ColorMode Color { get; init; } = ColorMode.Auto;
     public bool ShowHelp { get; init; }
 
@@ -58,12 +61,22 @@ public sealed class CliOptions
         float? parasiteEfficiency = null;
         string? csvPath = null;
         string? saveGenomePath = null;
+        string? loadGenomePath = null;
         var color = ColorMode.Auto;
         bool showHelp = false;
 
         for (int i = 0; i < args.Length; i++)
         {
             string arg = args[i];
+            string? inlineValue = null;
+            int equals = arg.IndexOf('=');
+            if (arg.StartsWith("--", StringComparison.Ordinal) && equals > 2)
+            {
+                inlineValue = arg[(equals + 1)..];
+                arg = arg[..equals];
+            }
+
+            string Value() => inlineValue ?? NextValue(args, ref i);
             switch (arg)
             {
                 case "-h":
@@ -71,70 +84,73 @@ public sealed class CliOptions
                     showHelp = true;
                     break;
                 case "--seed":
-                    seed = ParseInt(arg, NextValue(args, ref i));
+                    seed = ParseInt(arg, Value());
                     break;
                 case "--ticks":
-                    ticks = ParseInt(arg, NextValue(args, ref i));
+                    ticks = ParseInt(arg, Value());
                     break;
                 case "--report":
-                    report = ParseInt(arg, NextValue(args, ref i));
+                    report = ParseInt(arg, Value());
                     break;
                 case "--organisms":
-                    organisms = ParseInt(arg, NextValue(args, ref i));
+                    organisms = ParseInt(arg, Value());
                     break;
                 case "--max-organisms":
-                    maxOrganisms = ParseInt(arg, NextValue(args, ref i));
+                    maxOrganisms = ParseInt(arg, Value());
                     break;
                 case "--food":
-                    food = ParseInt(arg, NextValue(args, ref i));
+                    food = ParseInt(arg, Value());
                     break;
                 case "--start-energy":
-                    startEnergy = ParseFloat(arg, NextValue(args, ref i));
+                    startEnergy = ParseFloat(arg, Value());
                     break;
                 case "--max-energy":
-                    maxEnergy = ParseFloat(arg, NextValue(args, ref i));
+                    maxEnergy = ParseFloat(arg, Value());
                     break;
                 case "--energy-per-food":
-                    energyPerFood = ParseFloat(arg, NextValue(args, ref i));
+                    energyPerFood = ParseFloat(arg, Value());
                     break;
                 case "--reproduce-threshold":
-                    reproduceThreshold = ParseFloat(arg, NextValue(args, ref i));
+                    reproduceThreshold = ParseFloat(arg, Value());
                     break;
                 case "--base-cost":
-                    baseCost = ParseFloat(arg, NextValue(args, ref i));
+                    baseCost = ParseFloat(arg, Value());
                     break;
                 case "--move-cost":
-                    moveCost = ParseFloat(arg, NextValue(args, ref i));
+                    moveCost = ParseFloat(arg, Value());
                     break;
                 case "--brain-cost":
-                    brainCost = ParseFloat(arg, NextValue(args, ref i));
+                    brainCost = ParseFloat(arg, Value());
                     break;
                 case "--signal-cost":
-                    signalCost = ParseFloat(arg, NextValue(args, ref i));
+                    signalCost = ParseFloat(arg, Value());
                     break;
                 case "--signals":
-                    signalsEnabled = ParseOnOff(arg, NextValue(args, ref i));
+                    signalsEnabled = ParseOnOff(arg, Value());
                     break;
                 case "--parasitism":
-                    parasitismEnabled = ParseOnOff(arg, NextValue(args, ref i));
+                    parasitismEnabled = ParseOnOff(arg, Value());
                     break;
                 case "--parasite-range":
-                    parasiteRange = ParseFloat(arg, NextValue(args, ref i));
+                    parasiteRange = ParseFloat(arg, Value());
                     break;
                 case "--parasite-drain":
-                    parasiteDrain = ParseFloat(arg, NextValue(args, ref i));
+                    parasiteDrain = ParseFloat(arg, Value());
                     break;
                 case "--parasite-efficiency":
-                    parasiteEfficiency = ParseFloat(arg, NextValue(args, ref i));
+                    parasiteEfficiency = ParseFloat(arg, Value());
                     break;
                 case "--csv":
-                    csvPath = NextValue(args, ref i);
+                    csvPath = Value();
                     break;
                 case "--save-genome":
-                    saveGenomePath = NextValue(args, ref i);
+                    saveGenomePath = Value();
+                    break;
+                case "--load-genome":
+                    loadGenomePath = Value();
                     break;
                 case "--color":
-                    color = ParseColor(NextValue(args, ref i));
+                    color = ParseColor(Value());
                     break;
                 default:
                     throw new ArgumentException($"Unknown option: {arg}");
@@ -174,6 +190,25 @@ public sealed class CliOptions
         if (parasiteEfficiency is < 0 or > 1)
             throw new ArgumentException("--parasite-efficiency must be between 0 and 1.");
 
+        var defaults = new SimConfig();
+        int effectiveMaxOrganisms = maxOrganisms ?? defaults.MaxOrganisms;
+        int effectiveOrganisms = organisms ?? defaults.InitialOrganisms;
+        int effectiveFood = food ?? defaults.FoodCount;
+        float effectiveMaxEnergy = maxEnergy ?? defaults.MaxEnergy;
+        float effectiveStartEnergy = startEnergy ?? defaults.StartEnergy;
+        float effectiveThreshold = reproduceThreshold ?? defaults.ReproduceThreshold;
+
+        if (effectiveMaxOrganisms > MaxPopulationLimit)
+            throw new ArgumentException($"--max-organisms must be at most {MaxPopulationLimit}.");
+        if (effectiveOrganisms > effectiveMaxOrganisms)
+            throw new ArgumentException("--organisms must not exceed --max-organisms.");
+        if (effectiveFood > MaxFoodLimit)
+            throw new ArgumentException($"--food must be at most {MaxFoodLimit}.");
+        if (effectiveStartEnergy > effectiveMaxEnergy)
+            throw new ArgumentException("--start-energy must not exceed --max-energy.");
+        if (effectiveThreshold > effectiveMaxEnergy)
+            throw new ArgumentException("--reproduce-threshold must not exceed --max-energy.");
+
         return new CliOptions
         {
             Seed = seed,
@@ -197,6 +232,7 @@ public sealed class CliOptions
             ParasiteEfficiency = parasiteEfficiency,
             CsvPath = csvPath,
             SaveGenomePath = saveGenomePath,
+            LoadGenomePath = loadGenomePath,
             Color = color,
             ShowHelp = showHelp,
         };
@@ -230,7 +266,11 @@ public sealed class CliOptions
     {
         if (index + 1 >= args.Length)
             throw new ArgumentException($"Missing value for {args[index]}.");
-        return args[++index];
+        string next = args[index + 1];
+        if (next.StartsWith("--", StringComparison.Ordinal) || next == "-h")
+            throw new ArgumentException($"Missing value for {args[index]}.");
+        index++;
+        return next;
     }
 
     private static int ParseInt(string name, string value)
@@ -242,7 +282,8 @@ public sealed class CliOptions
 
     private static float ParseFloat(string name, string value)
     {
-        if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float result))
+        if (!float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out float result)
+            || !float.IsFinite(result))
             throw new ArgumentException($"Invalid number for {name}: '{value}'.");
         return result;
     }

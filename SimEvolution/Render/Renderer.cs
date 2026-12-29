@@ -6,7 +6,7 @@ namespace SimEvolution.Render;
 
 public sealed class Renderer
 {
-    public const int HudWidth = 260;
+    public const int HudWidth = 300;
 
     private static readonly Color FoodColor = new(90, 220, 90, 255);
     private static readonly Color SimpleColor = new(80, 160, 255, 255);
@@ -34,7 +34,8 @@ public sealed class Renderer
                 Raylib.DrawCircleLinesV(o.Position, cfg.Radius + 2f + magnitude * 6f, halo);
             }
 
-            float t = Math.Clamp(o.Genome.Complexity / 25f, 0f, 1f);
+            // A minimal genome already has ~36 enabled connections, so normalize against a fully connected brain.
+            float t = Math.Clamp(o.Genome.Complexity / 72f, 0f, 1f);
             var color = Mix(SimpleColor, ComplexColor, t);
             Raylib.DrawCircleV(o.Position, cfg.Radius, color);
             var dir = new Vector2(MathF.Cos(o.Heading), MathF.Sin(o.Heading));
@@ -67,36 +68,81 @@ public sealed class Renderer
         const int line = 22;
 
         Raylib.DrawRectangle((int)sim.Config.Width, 0, HudWidth, (int)sim.Config.Height, new Color(20, 20, 25, 255));
-        Raylib.DrawText($"Tick: {sim.Tick}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Seed: {seed}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText(paused ? "PAUSED" : $"Speed: x{speed}", x, y, 18, Color.Yellow); y += line * 2;
-        Raylib.DrawText($"Population: {stats.Population}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Births: {sim.Births}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Deaths: {sim.Deaths} (par {sim.ParasitismDeaths})", x, y, 18, Color.White); y += line * 2;
-        Raylib.DrawText($"Avg energy: {stats.AvgEnergy:F1}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Avg brain size: {stats.AvgComplexity:F1}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Hidden/Links: {stats.AvgHiddenNodes:F1}/{stats.AvgConnections:F1}", x, y, 16, Color.Gray); y += line - 2;
-        Raylib.DrawText($"Avg age: {stats.AvgAge:F0}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Avg gen: {stats.AvgGeneration:F1} (max {stats.MaxGeneration})", x, y, 16, Color.Gray); y += line - 2;
-        Raylib.DrawText($"Avg |signal|: {stats.AvgAbsSignal:F2}", x, y, 18, Color.White); y += line;
-        Raylib.DrawText($"Signal std: {stats.SignalStdDev:F2}", x, y, 16, Color.Gray); y += line - 2;
-        Raylib.DrawText($"Neighbor dist: {stats.AvgNearestDistance:F1}", x, y, 16, Color.Gray); y += line;
-        Raylib.DrawText($"Parasitism: {sim.ParasitismAttacks} hits", x, y, 16, Color.Gray); y += line - 2;
-        Raylib.DrawText($"Starve deaths: {sim.StarvationDeaths}", x, y, 16, Color.Gray); y += line * 2;
+        Raylib.DrawText(FormattableString.Invariant($"Tick: {sim.Tick}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Seed: {seed}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(paused ? "PAUSED" : FormattableString.Invariant($"Speed: x{speed}"), x, y, 18, Color.Yellow); y += line * 2;
+        Raylib.DrawText(FormattableString.Invariant($"Population: {stats.Population}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Births: {sim.Births}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Deaths: {sim.Deaths} (par {sim.ParasitismDeaths})"), x, y, 18, Color.White); y += line * 2;
+        Raylib.DrawText(FormattableString.Invariant($"Avg energy: {stats.AvgEnergy:F1}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Avg brain size: {stats.AvgComplexity:F1}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Hidden/Links: {stats.AvgHiddenNodes:F1}/{stats.AvgConnections:F1}"), x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText(FormattableString.Invariant($"Avg age: {stats.AvgAge:F0}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Avg gen: {stats.AvgGeneration:F1} (max {stats.MaxGeneration})"), x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText(FormattableString.Invariant($"Avg |signal|: {stats.AvgAbsSignal:F2}"), x, y, 18, Color.White); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Signal std: {stats.SignalStdDev:F2}"), x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText(FormattableString.Invariant($"Neighbor dist: {stats.AvgNearestDistance:F1}"), x, y, 16, Color.Gray); y += line;
+        Raylib.DrawText(FormattableString.Invariant($"Parasitism: {sim.ParasitismAttacks} hits"), x, y, 16, Color.Gray); y += line - 2;
+        Raylib.DrawText(FormattableString.Invariant($"Starve deaths: {sim.StarvationDeaths}"), x, y, 16, Color.Gray); y += line * 2;
         Raylib.DrawText("Space: pause  Up/Down: speed", x, y, 14, Color.Gray); y += line - 4;
         Raylib.DrawText("R: new world  S: save  L: load", x, y, 14, Color.Gray);
     }
 
     private static void DrawNotice(Simulation sim, string? notice)
     {
-        if (notice == null)
+        if (string.IsNullOrEmpty(notice))
             return;
 
         const int pad = 8;
-        int textWidth = Raylib.MeasureText(notice, 18);
-        int boxY = (int)sim.Config.Height - 42;
-        Raylib.DrawRectangle(10, boxY, textWidth + pad * 2, 30, new Color(20, 20, 25, 255));
-        Raylib.DrawText(notice, 10 + pad, boxY + 6, 18, Color.Yellow);
+        const int fontSize = 18;
+        const int lineHeight = 22;
+        int maxBoxWidth = Math.Max(120, (int)sim.Config.Width - 20);
+        int maxTextWidth = maxBoxWidth - pad * 2;
+        var lines = WrapText(notice, fontSize, maxTextWidth);
+        int textWidth = lines.Max(l => Raylib.MeasureText(l, fontSize));
+        int boxWidth = textWidth + pad * 2;
+        int boxHeight = pad * 2 + lines.Count * lineHeight;
+        int boxY = Math.Max(10, (int)sim.Config.Height - boxHeight - 10);
+        Raylib.DrawRectangle(10, boxY, boxWidth, boxHeight, new Color(20, 20, 25, 255));
+        for (int i = 0; i < lines.Count; i++)
+            Raylib.DrawText(lines[i], 10 + pad, boxY + pad + i * lineHeight, fontSize, Color.Yellow);
+    }
+
+    private static List<string> WrapText(string text, int fontSize, int maxWidth)
+    {
+        var lines = new List<string>();
+        string current = "";
+        foreach (string word in text.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            string candidate = current.Length == 0 ? word : current + " " + word;
+            if (Raylib.MeasureText(candidate, fontSize) <= maxWidth)
+            {
+                current = candidate;
+                continue;
+            }
+
+            if (current.Length > 0)
+            {
+                lines.Add(current);
+                current = "";
+            }
+
+            string remaining = word;
+            while (Raylib.MeasureText(remaining, fontSize) > maxWidth)
+            {
+                int cut = remaining.Length;
+                while (cut > 1 && Raylib.MeasureText(remaining[..cut], fontSize) > maxWidth)
+                    cut--;
+                lines.Add(remaining[..cut]);
+                remaining = remaining[cut..];
+            }
+            current = remaining;
+        }
+        if (current.Length > 0)
+            lines.Add(current);
+        if (lines.Count == 0)
+            lines.Add(text);
+        return lines;
     }
 
     private static Color Mix(Color a, Color b, float t) => new(
